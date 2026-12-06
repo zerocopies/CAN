@@ -3,7 +3,8 @@
     <string name="app_name">AppTrust</string>
 
     <string name="hook_headline">Your apps are busier than you are.</string>
-    <string name="hook_body">You opened BargainCart twice this month.\nIt read your location 214 times.</string>
+    <string name="teaser_liner">A flashlight that read your contacts.</string>
+    <string name="hook_body">Every phone shows what apps *asked for*. AppTrust shows what they actually *did* — and whether you got your money\'s worth.</string>
     <string name="hook_cta">See what my phone\'s been up to</string>
     <string name="hook_sub">Takes 30 seconds. Everything stays on your phone.</string>
 
@@ -15,24 +16,38 @@
 
     <string name="perm_headline">One permission. That\'s all we need.</string>
     <string name="perm_body">Android requires your OK before AppTrust can see which apps ran and what they accessed.</string>
-    <string name="perm_will_do">✅ Build your app behavior report — on this phone only</string>
-    <string name="perm_never_1">❌ Read your messages, photos, or files — AppTrust doesn\'t even have those permissions</string>
-    <string name="perm_never_2">❌ See your screen or keystrokes</string>
-    <string name="perm_never_3">❌ Send anything to a server. There is no server.</string>
+    <string name="perm_will_do">Build your app behavior report — on this phone only</string>
+    <string name="perm_never_1">Read your messages, photos, or files — AppTrust doesn\'t even have those permissions</string>
+    <string name="perm_never_2">See your screen or keystrokes</string>
+    <string name="perm_never_3">Send anything to a server. There is no server.</string>
     <string name="perm_card_title">You stay in control</string>
     <string name="perm_card_body">You can revoke this anytime in Android Settings → Apps → AppTrust. The app just goes back to doing nothing.</string>
     <string name="perm_cta">Grant access</string>
 
-    <string name="scan_headline">Scanning your phone…</string>
+    <string name="stage_1">Reading your app list…</string>
+    <string name="stage_2">Collecting access history…</string>
+    <string name="stage_3">Grading every app…</string>
 
-    <string name="home_headline">%1$d apps on this phone are overcharging you.</string>
-    <string name="home_ops_fallback">Behavior logs aren\'t available on this device, so scores are based on granted permissions and usage. Findings say \"may have\", never \"did\".</string>
-    <string name="home_all_title">All apps</string>
+    <string name="home_hero_bad">%1$d of your apps are overcharging you.</string>
+    <string name="home_hero_good">Nothing on this phone is overcharging you.</string>
+    <string name="home_hero_sub_bad">Start with the worst deal below.</string>
+    <string name="home_hero_sub_good">Keep it that way — new installs get graded automatically.</string>
+    <string name="home_ops_fallback">Behavior logs aren\'t available yet, so scores are based on granted permissions and usage. Findings say \"may have\", never \"did\".</string>
+    <string name="home_all_title">ALL APPS</string>
 
     <string name="verdict_worst">Worst offender</string>
     <string name="verdict_over">Overcharging</string>
     <string name="verdict_fair">Fair</string>
     <string name="verdict_good">Good deal</string>
+
+    <string name="chip_location">location ×%1$d</string>
+    <string name="chip_contacts">contacts ×%1$d</string>
+    <string name="chip_mic">mic ×%1$d</string>
+    <string name="chip_background">%1$d while closed</string>
+
+    <string name="bar_exposure">Exposure</string>
+    <string name="bar_value">Value returned</string>
+    <string name="bar_background">Background share</string>
 
     <string name="liner_may">Granted %1$d sensitive permissions. Evidence unavailable — treat as \"may have\".</string>
     <string name="liner_location">Read your location %1$d times but you opened it %2$d times.</string>

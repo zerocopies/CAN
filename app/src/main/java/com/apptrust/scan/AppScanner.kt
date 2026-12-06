@@ -206,12 +206,20 @@ class AppScanner(private val context: Context) {
                 Log.w(TAG, "getHistoricalOps callback timed out after 30s")
                 return Pair(emptyMap(), false)
             }
+            val historicalOps = result
+            if (historicalOps == null) {
+                Log.w(TAG, "getHistoricalOps callback completed but delivered a null result")
+                return Pair(emptyMap(), false)
+            }
 
             val map = HashMap<String, HashMap<String, OpRecord>>()
             var any = false
-            val historicalOps = result ?: return Pair(emptyMap(), false)
+            var uidOps = 0
+            var pkgOps = 0
             for (uidOp in historicalOps.javaClass.getMethod("getUidOps").invoke(historicalOps) as List<*>) {
+                uidOps += 1
                 for (pkgOp in uidOp!!.javaClass.getMethod("getPackageOps").invoke(uidOp) as List<*>) {
+                    pkgOps += 1
                     val pkgName = pkgOp!!.javaClass.getMethod("getPackageName").invoke(pkgOp) as String
                     for (op in pkgOp.javaClass.getMethod("getOps").invoke(pkgOp) as List<*>) {
                         val opName = op!!.javaClass.getMethod("getOpName").invoke(op) as String
@@ -230,6 +238,10 @@ class AppScanner(private val context: Context) {
                         }
                     }
                 }
+            }
+            Log.i(TAG, "ops traversal: uidOps=$uidOps packageOps=$pkgOps appsWithEvents=${map.size}")
+            if (!any) {
+                Log.w(TAG, "ops path reachable but returned zero events (fresh install window, or history disabled on this ROM)")
             }
             Pair(map, any).also { (ops, ok) ->
                 if (ok) {
