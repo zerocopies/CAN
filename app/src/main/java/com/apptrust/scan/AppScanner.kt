@@ -170,17 +170,27 @@ class AppScanner(private val context: Context) {
     ): Pair<Map<String, Map<String, OpRecord>>, Boolean> {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-            val requestClass = Class.forName("android.app.AppOpsManager\$HistoricalOpsRequest")
-            val builder = requestClass.constructors.first { it.parameterCount == 2 }
-                .newInstance(from, to)
-            val request = builder.javaClass.getMethod("build").invoke(builder)
+            val builderClass = Class.forName("android.app.AppOpsManager\$HistoricalOpsRequest\$Builder")
+            val ctor = builderClass.constructors.firstOrNull { it.parameterCount == 2 }
+            if (ctor == null) {
+                Log.w(
+                    TAG,
+                    "HistoricalOpsRequest.Builder has no (long,long) ctor; available: " +
+                        builderClass.constructors.joinToString { c ->
+                            c.parameterTypes.joinToString(prefix = "(", postfix = ")") { it.simpleName }
+                        }
+                )
+                return Pair(emptyMap(), false)
+            }
+            val builder = ctor.newInstance(from, to)
+            val request = builderClass.getMethod("build").invoke(builder)
 
             val latch = CountDownLatch(1)
             var result: Any? = null
             val executor = Executors.newSingleThreadExecutor()
             appOps.javaClass.getMethod(
                 "getHistoricalOps",
-                requestClass,
+                request.javaClass,
                 java.util.concurrent.Executor::class.java,
                 java.util.function.Consumer::class.java
             ).invoke(
