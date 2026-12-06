@@ -2,6 +2,11 @@
 <resources>
     <string name="app_name">AppTrust</string>
 
+    <string name="tab_home">Home</string>
+    <string name="tab_apps">Apps</string>
+    <string name="tab_insights">Insights</string>
+    <string name="tab_settings">Settings</string>
+
     <string name="hook_headline">Your apps are busier than you are.</string>
     <string name="teaser_liner">A flashlight that read your contacts.</string>
     <string name="hook_body">Every phone shows what apps *asked for*. AppTrust shows what they actually *did* — and whether you got your money\'s worth.</string>
@@ -11,7 +16,7 @@
     <string name="promise_headline">Not a permission list. A behavior report.</string>
     <string name="promise_bullet_1">📊 Data Rent Score — every app graded on one question: does it earn what it takes?</string>
     <string name="promise_bullet_2">🕒 The 3am test — catches apps that read location, contacts, or mic while you sleep.</string>
-    <string name="promise_bullet_3">🔒 Nothing leaves your phone — no account, no cloud, no analytics. We can\'t see your data even if we wanted to.</string>
+    <string name="promise_bullet_3">🔒 Nothing leaves your phone — no account, no cloud, no analytics.</string>
     <string name="promise_cta">Run my first scan</string>
 
     <string name="perm_headline">One permission. That\'s all we need.</string>
@@ -33,7 +38,41 @@
     <string name="home_hero_sub_bad">Start with the worst deal below.</string>
     <string name="home_hero_sub_good">Keep it that way — new installs get graded automatically.</string>
     <string name="home_ops_fallback">Behavior logs aren\'t available yet, so scores are based on granted permissions and usage. Findings say \"may have\", never \"did\".</string>
-    <string name="home_all_title">ALL APPS</string>
+    <string name="home_section_worst">WORST DEALS</string>
+    <string name="home_see_all">See all apps</string>
+
+    <string name="apps_search_hint">Search apps</string>
+    <string name="filter_all">All</string>
+    <string name="filter_overcharging">Overcharging</string>
+    <string name="filter_healthy">Healthy</string>
+    <string name="filter_unused">Unused 30d</string>
+
+    <string name="ins_clock_title">When apps touched your data</string>
+    <string name="ins_clock_sub">24-hour pattern of access events. Red bars are night hours.</string>
+    <string name="ins_clock_none">No access events recorded yet. History builds as you use your phone.</string>
+    <string name="ins_numbers_title">The numbers</string>
+    <string name="ins_numbers_sub">Last 30 days, this phone only</string>
+    <string name="ins_total_events">Access events</string>
+    <string name="ins_bg_apps">Apps active while closed</string>
+    <string name="ins_storage_title">Storage rent</string>
+    <string name="ins_storage_sub">Biggest installs on this phone</string>
+    <string name="ins_storage_none">No size data available.</string>
+
+    <string name="set_principles_title">Principles</string>
+    <string name="set_principles_sub">What AppTrust will and won\'t do, permanently</string>
+    <string name="set_principle_1">Behavior, not declarations — scores are based on what apps did, not what they requested.</string>
+    <string name="set_principle_2">Nothing leaves your phone — no account, no cloud, no analytics, no internet permission.</string>
+    <string name="set_principle_3">Honest evidence — when evidence is thin, we say \"may have\", never \"did\".</string>
+    <string name="set_scan_now">Run a scan now</string>
+    <string name="set_digest">Weekly digest — one number, every Sunday. (Coming soon.)</string>
+    <string name="set_data_title">Your data</string>
+    <string name="set_data_sub">Everything AppTrust knows lives in this one database on your phone.</string>
+    <string name="set_erase">Erase all local data</string>
+    <string name="set_erase_confirm_title">Erase everything?</string>
+    <string name="set_erase_confirm_body">All scores, history, and evidence logs on this phone will be deleted. This cannot be undone.</string>
+    <string name="set_erase_yes">Erase</string>
+    <string name="set_erase_no">Cancel</string>
+    <string name="set_footer">AppTrust v0.1 · No internet permission · Open scanner</string>
 
     <string name="verdict_worst">Worst offender</string>
     <string name="verdict_over">Overcharging</string>
@@ -48,6 +87,20 @@
     <string name="bar_exposure">Exposure</string>
     <string name="bar_value">Value returned</string>
     <string name="bar_background">Background share</string>
+
+    <string name="dt_evidence">Evidence</string>
+    <string name="dt_evidence_empty">No access events recorded for this app yet. History builds as you use your phone.</string>
+    <string name="dt_history">Score history</string>
+    <string name="dt_history_empty">History builds with each daily scan — check back tomorrow.</string>
+    <string name="dt_actions">Actions</string>
+    <string name="dt_fix">Fix permissions</string>
+    <string name="dt_uninstall">Uninstall</string>
+    <string name="dt_sessions_label">opens / 30d</string>
+    <string name="dt_size_label">on disk</string>
+    <string name="dt_last_label">last opened</string>
+    <string name="dt_never">never in 30d</string>
+    <string name="dt_last_seen">last seen %1$s</string>
+    <string name="dt_bg_count">%1$d while closed</string>
 
     <string name="liner_may">Granted %1$d sensitive permissions. Evidence unavailable — treat as \"may have\".</string>
     <string name="liner_location">Read your location %1$d times but you opened it %2$d times.</string>

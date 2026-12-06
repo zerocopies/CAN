@@ -15,7 +15,9 @@ data class AppBehavior(
     val sessions30d: Int,
     val foregroundTimeMs: Long,
     val lastOpenMs: Long?,
-    val opsAvailable: Boolean
+    val opsAvailable: Boolean,
+    val appSizeBytes: Long = 0,
+    val hourHistogram: IntArray = IntArray(24)
 )
 
 enum class Verdict { WORST_OFFENDER, OVERCHARGING, FAIR, GOOD_DEAL }

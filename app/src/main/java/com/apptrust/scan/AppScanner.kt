@@ -1,6 +1,7 @@
 package com.apptrust.scan
 
 import android.app.AppOpsManager
+import android.app.usage.StorageStatsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.util.Log
 import com.apptrust.score.AppBehavior
 import com.apptrust.score.PermissionAccess
+import java.util.Calendar
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -52,7 +54,7 @@ class AppScanner(private val context: Context) {
         val from = now - windowDays * 24L * 60 * 60 * 1000
 
         val usage = collectUsage(from, now)
-        val (ops, opsAvailable) = collectOps(from, now)
+        val (ops, hourHistogram, opsAvailable) = collectOps(from, now)
 
         val pm = context.packageManager
         val packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
@@ -60,7 +62,16 @@ class AppScanner(private val context: Context) {
         val self = context.packageName
         val apps = packages.asSequence()
             .filter { it.packageName != self }
-            .mapNotNull { info -> buildBehavior(info, usage, ops, opsAvailable) }
+            .mapNotNull { info ->
+                buildBehavior(
+                    info,
+                    usage,
+                    ops,
+                    hourHistogram,
+                    opsAvailable,
+                    appSize(info.packageName)
+                )
+            }
             .filter { it.grantedSensitivePermissions.isNotEmpty() || it.sessions30d > 0 }
             .toList()
 
@@ -81,7 +92,9 @@ class AppScanner(private val context: Context) {
         info: android.content.pm.PackageInfo,
         usage: Map<String, UsageInfo>,
         ops: Map<String, Map<String, OpRecord>>,
-        opsAvailable: Boolean
+        hourHistogram: Map<String, IntArray>,
+        opsAvailable: Boolean,
+        sizeBytes: Long
     ): AppBehavior? {
         val requested = info.requestedPermissions ?: return null
         val flags = info.requestedPermissionsFlags ?: return null
@@ -116,8 +129,20 @@ class AppScanner(private val context: Context) {
             sessions30d = u.sessions,
             foregroundTimeMs = u.foregroundMs,
             lastOpenMs = if (u.lastOpen > 0) u.lastOpen else null,
-            opsAvailable = opsAvailable
+            opsAvailable = opsAvailable,
+            appSizeBytes = sizeBytes,
+            hourHistogram = hourHistogram[info.packageName] ?: IntArray(24)
         )
+    }
+
+    private fun appSize(packageName: String): Long = try {
+        val uuid = Class.forName("android.os.StorageManager")
+            .getField("UUID_DEFAULT").get(null) as java.util.UUID
+        val ssm = context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+        val stats = ssm.queryStatsForPackage(uuid, packageName, android.os.Process.myUserHandle())
+        stats.appBytes + stats.cacheBytes
+    } catch (_: Throwable) {
+        0L
     }
 
     private fun stripGroup(permission: String): String =
@@ -167,7 +192,7 @@ class AppScanner(private val context: Context) {
     private fun collectOps(
         from: Long,
         to: Long
-    ): Pair<Map<String, Map<String, OpRecord>>, Boolean> {
+    ): Triple<Map<String, Map<String, OpRecord>>, Map<String, IntArray>, Boolean> {
         return try {
             val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
             val builderClass = Class.forName("android.app.AppOpsManager\$HistoricalOpsRequest\$Builder")
@@ -180,7 +205,7 @@ class AppScanner(private val context: Context) {
                             c.parameterTypes.joinToString(prefix = "(", postfix = ")") { it.simpleName }
                         }
                 )
-                return Pair(emptyMap(), false)
+                return Triple(emptyMap(), emptyMap(), false)
             }
             val builder = ctor.newInstance(from, to)
             val request = builderClass.getMethod("build").invoke(builder)
@@ -204,18 +229,20 @@ class AppScanner(private val context: Context) {
             )
             if (!latch.await(30, TimeUnit.SECONDS)) {
                 Log.w(TAG, "getHistoricalOps callback timed out after 30s")
-                return Pair(emptyMap(), false)
+                return Triple(emptyMap(), emptyMap(), false)
             }
             val historicalOps = result
             if (historicalOps == null) {
                 Log.w(TAG, "getHistoricalOps callback completed but delivered a null result")
-                return Pair(emptyMap(), false)
+                return Triple(emptyMap(), emptyMap(), false)
             }
 
             val map = HashMap<String, HashMap<String, OpRecord>>()
+            val hours = HashMap<String, IntArray>()
             var any = false
             var uidOps = 0
             var pkgOps = 0
+            val calendar = Calendar.getInstance()
             for (uidOp in historicalOps.javaClass.getMethod("getUidOps").invoke(historicalOps) as List<*>) {
                 uidOps += 1
                 for (pkgOp in uidOp!!.javaClass.getMethod("getPackageOps").invoke(uidOp) as List<*>) {
@@ -234,6 +261,8 @@ class AppScanner(private val context: Context) {
                             rec.count += 1
                             if (!foreground) rec.background += 1
                             if (noteTime > rec.last) rec.last = noteTime
+                            calendar.timeInMillis = noteTime
+                            hours.getOrPut(pkgName) { IntArray(24) }[calendar.get(Calendar.HOUR_OF_DAY)] += 1
                             any = true
                         }
                     }
@@ -243,7 +272,7 @@ class AppScanner(private val context: Context) {
             if (!any) {
                 Log.w(TAG, "ops path reachable but returned zero events (fresh install window, or history disabled on this ROM)")
             }
-            Pair(map, any).also { (ops, ok) ->
+            Triple(map, hours, any).also { (ops, _, ok) ->
                 if (ok) {
                     val top = ops.entries.sortedByDescending { e -> e.value.values.sumOf { it.count } }
                         .take(5).joinToString { e -> "${e.key}=${e.value.values.sumOf { p -> p.count }}" }
@@ -252,7 +281,7 @@ class AppScanner(private val context: Context) {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "getHistoricalOps path failed: ${t.javaClass.simpleName}: ${t.message}", t)
-            Pair(emptyMap(), false)
+            Triple(emptyMap(), emptyMap(), false)
         }
     }
 }

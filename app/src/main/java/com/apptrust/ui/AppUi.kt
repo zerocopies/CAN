@@ -3,11 +3,11 @@ package com.apptrust.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,22 +15,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.apptrust.R
+import com.apptrust.data.AppTrustDatabase
 import com.apptrust.scan.AppScanner
 import com.apptrust.scan.UsageAccessCheck
 import com.apptrust.score.AppBehavior
@@ -40,43 +40,105 @@ import com.apptrust.score.Verdict
 import com.apptrust.work.ScanWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class Screen { Hook, Promise, Permission, Scanning, Home }
+private enum class Tab { Home, Apps, Insights, Settings }
 
-private data class Scored(val app: AppBehavior, val breakdown: ScoreBreakdown)
+internal data class Scored(val app: AppBehavior, val breakdown: ScoreBreakdown)
 
 @Composable
 fun AppRoot() {
-    var screen by remember { mutableStateOf(Screen.Hook) }
-    var results by remember { mutableStateOf<List<Scored>?>(null) }
-    var opsAvailable by remember { mutableStateOf(true) }
     val context = LocalContext.current
+    var showOnboarding by remember { mutableStateOf(!UsageAccessCheck.isGranted(context)) }
+    var tab by remember { mutableStateOf(Tab.Home) }
+    var detail by remember { mutableStateOf<Scored?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<Scored>>(emptyList()) }
+    var opsAvailable by remember { mutableStateOf(true) }
+
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            val scan = withContext(Dispatchers.IO) { AppScanner(context).scan(windowDays = 30) }
+            opsAvailable = scan.opsAvailable
+            results = scan.apps
+                .map { Scored(it, ScoreEngine.score(it)) }
+                .sortedBy { it.breakdown.score }
+            ScanWorker.scheduleDaily(context)
+            scanning = false
+        }
+    }
+    LaunchedEffect(showOnboarding) {
+        if (!showOnboarding && results.isEmpty() && !scanning) scanning = true
+    }
 
     AppTheme {
-        Crossfade(targetState = screen, animationSpec = tween(350, easing = FastOutSlowInEasing)) { s ->
-            when (s) {
-                Screen.Hook -> HookScreen { screen = Screen.Promise }
-                Screen.Promise -> PromiseScreen { screen = Screen.Permission }
-                Screen.Permission -> PermissionScreen { screen = Screen.Scanning }
-                Screen.Scanning -> {
-                    LaunchedEffect(Unit) {
-                        val scan = withContext(Dispatchers.IO) {
-                            AppScanner(context).scan(windowDays = 30)
+        if (showOnboarding) {
+            OnboardingFlow(onDone = { showOnboarding = false })
+        } else {
+            BackHandler(enabled = detail != null || tab != Tab.Home) {
+                if (detail != null) detail = null else tab = Tab.Home
+            }
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                bottomBar = {
+                    if (detail == null) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            Tab.entries.forEach { t ->
+                                NavigationBarItem(
+                                    selected = tab == t,
+                                    onClick = { tab = t; detail = null },
+                                    icon = {
+                                        Icon(
+                                            when (t) {
+                                                Tab.Home -> Icons.Filled.Home
+                                                Tab.Apps -> Icons.Filled.List
+                                                Tab.Insights -> Icons.Filled.Info
+                                                Tab.Settings -> Icons.Filled.Settings
+                                            },
+                                            contentDescription = null
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            stringResource(
+                                                when (t) {
+                                                    Tab.Home -> R.string.tab_home
+                                                    Tab.Apps -> R.string.tab_apps
+                                                    Tab.Insights -> R.string.tab_insights
+                                                    Tab.Settings -> R.string.tab_settings
+                                                }
+                                            ),
+                                            style = AppType.label
+                                        )
+                                    }
+                                )
+                            }
                         }
-                        opsAvailable = scan.opsAvailable
-                        results = scan.apps
-                            .map { Scored(it, ScoreEngine.score(it)) }
-                            .sortedBy { it.breakdown.score }
-                        ScanWorker.scheduleDaily(context)
-                        screen = Screen.Home
                     }
-                    ScanningScreen()
                 }
-                Screen.Home -> HomeScreen(
-                    results = results.orEmpty(),
-                    opsAvailable = opsAvailable
-                )
+            ) { padding ->
+                Box(
+                    Modifier
+                        .padding(padding)
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    Crossfade(detail, animationSpec = tween(280, easing = FastOutSlowInEasing), label = "detail") { d ->
+                        if (d != null) {
+                            AppDetailScreen(d.app, d.breakdown, onBack = { detail = null })
+                        } else {
+                            Crossfade(tab, animationSpec = tween(220, easing = FastOutSlowInEasing), label = "tab") { t ->
+                                when (t) {
+                                    Tab.Home -> HomeTab(results, opsAvailable, onOpen = { detail = it }, onSeeAll = { tab = Tab.Apps })
+                                    Tab.Apps -> AppsTab(results, onOpen = { detail = it })
+                                    Tab.Insights -> InsightsTab(results, opsAvailable)
+                                    Tab.Settings -> SettingsTab(onScanNow = { scanning = true })
+                                }
+                            }
+                        }
+                    }
+                    if (scanning) ScanningOverlay()
+                }
             }
         }
     }
@@ -85,107 +147,90 @@ fun AppRoot() {
 /* ---------------- onboarding ---------------- */
 
 @Composable
-private fun HookScreen(onNext: () -> Unit) {
-    OnboardingScaffold {
-        Spacer(Modifier.weight(0.6f))
-        Text(stringResource(R.string.hook_headline), style = AppType.display)
-        Spacer(Modifier.height(20.dp))
-        HookTeaserCard()
-        Spacer(Modifier.height(20.dp))
-        Text(stringResource(R.string.hook_body), style = AppType.body)
-        Spacer(Modifier.weight(1f))
-        BigButton(stringResource(R.string.hook_cta), onNext)
-        Text(
-            stringResource(R.string.hook_sub),
-            style = AppType.muted,
-            modifier = Modifier.padding(top = 10.dp).fillMaxWidth(),
-            textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-private fun HookTeaserCard() {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = AppPalette.Worst.copy(alpha = 0.08f),
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = null,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("BargainCart", style = AppType.title)
-                Text(stringResource(R.string.teaser_liner), style = AppType.muted)
-            }
-            ScoreRing(score = 8, size = 56.dp)
-        }
-    }
-}
-
-@Composable
-private fun PromiseScreen(onNext: () -> Unit) {
-    OnboardingScaffold {
-        Text(stringResource(R.string.promise_headline), style = AppType.headline)
-        Spacer(Modifier.height(24.dp))
-        PromiseRow("📊", stringResource(R.string.promise_bullet_1))
-        PromiseRow("🕒", stringResource(R.string.promise_bullet_2))
-        PromiseRow("🔒", stringResource(R.string.promise_bullet_3))
-        Spacer(Modifier.weight(1f))
-        BigButton(stringResource(R.string.promise_cta), onNext)
-    }
-}
-
-@Composable
-private fun PromiseRow(glyph: String, text: String) {
-    Row(Modifier.padding(bottom = 16.dp)) {
-        Text(glyph, style = AppType.body, modifier = Modifier.width(32.dp))
-        Text(text, style = AppType.body, modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun PermissionScreen(onGranted: () -> Unit) {
+private fun OnboardingFlow(onDone: () -> Unit) {
+    var step by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
-    var checking by remember { mutableStateOf(false) }
 
-    LaunchedEffect(checking) {
-        if (checking) {
-            delay(1000)
-            if (UsageAccessCheck.isGranted(context)) onGranted() else checking = false
-        }
-    }
-
-    OnboardingScaffold {
-        Text(stringResource(R.string.perm_headline), style = AppType.headline)
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.perm_body), style = AppType.body)
-        Spacer(Modifier.height(24.dp))
-        PermissionPoint(stringResource(R.string.perm_will_do), positive = true)
-        PermissionPoint(stringResource(R.string.perm_never_1), positive = false)
-        PermissionPoint(stringResource(R.string.perm_never_2), positive = false)
-        PermissionPoint(stringResource(R.string.perm_never_3), positive = false)
-        Spacer(Modifier.height(20.dp))
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.perm_card_title), style = AppType.title)
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.perm_card_body), style = AppType.muted)
+    Crossfade(step, label = "onboarding") { s ->
+        when (s) {
+            0 -> OnboardingScaffold {
+                Spacer(Modifier.weight(0.5f))
+                Text(stringResource(R.string.hook_headline), style = AppType.display)
+                Spacer(Modifier.height(20.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = AppPalette.Worst.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("FlashMax", style = AppType.title)
+                            Muted(stringResource(R.string.teaser_liner))
+                        }
+                        ScoreRing(8, size = 56.dp)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Text(stringResource(R.string.hook_body), style = AppType.body)
+                Spacer(Modifier.weight(1f))
+                BigButton(stringResource(R.string.hook_cta)) { step = 1 }
+                Muted(
+                    stringResource(R.string.hook_sub),
+                    modifier = Modifier.padding(top = 10.dp).fillMaxWidth()
+                )
+            }
+            1 -> OnboardingScaffold {
+                Text(stringResource(R.string.promise_headline), style = AppType.headline)
+                Spacer(Modifier.height(24.dp))
+                listOf(
+                    stringResource(R.string.promise_bullet_1),
+                    stringResource(R.string.promise_bullet_2),
+                    stringResource(R.string.promise_bullet_3)
+                ).forEach { PromisePoint(it) }
+                Spacer(Modifier.weight(1f))
+                BigButton(stringResource(R.string.promise_cta)) { step = 2 }
+            }
+            else -> {
+                var checking by remember { mutableStateOf(false) }
+                LaunchedEffect(checking) {
+                    if (checking) {
+                        delay(1000)
+                        if (UsageAccessCheck.isGranted(context)) onDone() else checking = false
+                    }
+                }
+                OnboardingScaffold {
+                    Text(stringResource(R.string.perm_headline), style = AppType.headline)
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.perm_body), style = AppType.body)
+                    Spacer(Modifier.height(24.dp))
+                    PermissionPoint(stringResource(R.string.perm_will_do), positive = true)
+                    PermissionPoint(stringResource(R.string.perm_never_1), positive = false)
+                    PermissionPoint(stringResource(R.string.perm_never_2), positive = false)
+                    PermissionPoint(stringResource(R.string.perm_never_3), positive = false)
+                    Spacer(Modifier.height(20.dp))
+                    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(stringResource(R.string.perm_card_title), style = AppType.title)
+                            Spacer(Modifier.height(6.dp))
+                            Muted(stringResource(R.string.perm_card_body))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    BigButton(stringResource(R.string.perm_cta)) {
+                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        checking = true
+                    }
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
-        BigButton(stringResource(R.string.perm_cta)) {
-            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            checking = true
-        }
+    }
+}
+
+@Composable
+private fun PromisePoint(text: String) {
+    Row(Modifier.padding(bottom = 16.dp)) {
+        Text("•", style = AppType.body, fontWeight = FontWeight.Bold, modifier = Modifier.width(20.dp))
+        Text(text, style = AppType.body, modifier = Modifier.weight(1f))
     }
 }
 
@@ -204,7 +249,21 @@ private fun PermissionPoint(text: String, positive: Boolean) {
 }
 
 @Composable
-private fun ScanningScreen() {
+private fun OnboardingScaffold(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp)
+            .verticalScroll(rememberScrollState()),
+        content = content
+    )
+}
+
+/* ---------------- scanning ---------------- */
+
+@Composable
+private fun ScanningOverlay() {
     var stage by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         for (i in 1..3) {
@@ -212,95 +271,82 @@ private fun ScanningScreen() {
             stage = i
         }
     }
-    OnboardingScaffold(centered = true) {
-        ScoreRing(score = 50, size = 96.dp, scanning = true)
-        Spacer(Modifier.height(24.dp))
-        Text(
-            stringResource(
-                when (stage) {
-                    0 -> R.string.stage_1
-                    1 -> R.string.stage_2
-                    else -> R.string.stage_3
-                }
-            ),
-            style = AppType.body, textAlign = TextAlign.Center
-        )
-    }
-}
-
-/* ---------------- home / report ---------------- */
-
-@Composable
-private fun HomeScreen(results: List<Scored>, opsAvailable: Boolean) {
-    val context = LocalContext.current
-    val bad = results.count { it.breakdown.verdict <= Verdict.OVERCHARGING }
-
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.96f)),
+        contentAlignment = Alignment.Center
     ) {
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
-            Text(stringResource(R.string.app_name).uppercase(), style = AppType.label, color = AppPalette.InkSoft)
-            Spacer(Modifier.height(6.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ScoreRing(50, size = 96.dp, scanning = true)
+            Spacer(Modifier.height(24.dp))
             Text(
-                if (bad > 0) stringResource(R.string.home_hero_bad, bad) 
-                else stringResource(R.string.home_hero_good),
-                style = AppType.headline
+                stringResource(
+                    when (stage) {
+                        0 -> R.string.stage_1
+                        1 -> R.string.stage_2
+                        else -> R.string.stage_3
+                    }
+                ),
+                style = AppType.body,
+                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (bad > 0) stringResource(R.string.home_hero_sub_bad)
-                else stringResource(R.string.home_hero_sub_good),
-                style = AppType.muted
-            )
-            if (!opsAvailable) {
-                Spacer(Modifier.height(12.dp))
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
-                    Text(
-                        stringResource(R.string.home_ops_fallback),
-                        style = AppType.small,
-                        modifier = Modifier.padding(12.dp)
-                    )
+        }
+    }
+}
+
+/* ---------------- home ---------------- */
+
+@Composable
+private fun HomeTab(results: List<Scored>, opsAvailable: Boolean, onOpen: (Scored) -> Unit, onSeeAll: () -> Unit) {
+    val bad = results.count { it.breakdown.verdict <= Verdict.OVERCHARGING }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Column {
+                Text(stringResource(R.string.app_name).uppercase(), style = AppType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (bad > 0) stringResource(R.string.home_hero_bad, bad) else stringResource(R.string.home_hero_good),
+                    style = AppType.headline
+                )
+                Muted(
+                    if (bad > 0) stringResource(R.string.home_hero_sub_bad) else stringResource(R.string.home_hero_sub_good),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                if (!opsAvailable) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Muted(stringResource(R.string.home_ops_fallback), modifier = Modifier.padding(12.dp))
+                    }
                 }
             }
         }
-
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(results.filter { it.breakdown.verdict <= Verdict.OVERCHARGING }.take(3)) { scored ->
-                OffenderCard(scored) {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:${scored.app.packageName}")
-                        )
-                    )
-                }
+        val worst = results.filter { it.breakdown.verdict <= Verdict.OVERCHARGING }.take(3)
+        if (worst.isNotEmpty()) {
+            item { SectionLabel(stringResource(R.string.home_section_worst)) }
+            items(worst) { scored ->
+                OffenderCard(scored, onClick = { onOpen(scored) })
             }
             item {
-                Text(
-                    stringResource(R.string.home_all_title),
-                    style = AppType.label,
-                    color = AppPalette.InkSoft,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                )
+                OutlinedButton(onClick = onSeeAll, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.home_see_all))
+                }
             }
-            items(results) { scored -> AppRow(scored) }
         }
     }
 }
 
 @Composable
-private fun OffenderCard(scored: Scored, onOpen: () -> Unit) {
+private fun OffenderCard(scored: Scored, onClick: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
         shadowElevation = 2.dp,
-        onClick = onOpen
+        onClick = onClick
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,7 +354,7 @@ private fun OffenderCard(scored: Scored, onOpen: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(scored.app.appLabel, style = AppType.title)
-                    Text(verdictLabel(scored.breakdown.verdict), style = AppType.muted)
+                    Muted(verdictLabel(scored.breakdown.verdict))
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -316,7 +362,11 @@ private fun OffenderCard(scored: Scored, onOpen: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             ChipRow(scored)
             Spacer(Modifier.height(12.dp))
-            BreakdownBars(scored.breakdown)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                breakdownBar(stringResource(R.string.bar_exposure), scored.breakdown.exposure)
+                breakdownBar(stringResource(R.string.bar_value), scored.breakdown.valueGap)
+                breakdownBar(stringResource(R.string.bar_background), scored.breakdown.backgroundShare)
+            }
         }
     }
 }
@@ -324,15 +374,9 @@ private fun OffenderCard(scored: Scored, onOpen: () -> Unit) {
 @Composable
 private fun ChipRow(scored: Scored) {
     val app = scored.app
-    val location = app.access.entries
-        .filter { ScoreEngine.opToPermission(it.key).contains("LOCATION") }
-        .sumOf { it.value.eventCount30d }
-    val contacts = app.access.entries
-        .filter { ScoreEngine.opToPermission(it.key).contains("CONTACTS") }
-        .sumOf { it.value.eventCount30d }
-    val mic = app.access.entries
-        .filter { ScoreEngine.opToPermission(it.key).contains("RECORD_AUDIO") }
-        .sumOf { it.value.eventCount30d }
+    val location = app.access.entries.filter { ScoreEngine.opToPermission(it.key).contains("LOCATION") }.sumOf { it.value.eventCount30d }
+    val contacts = app.access.entries.filter { ScoreEngine.opToPermission(it.key).contains("CONTACTS") }.sumOf { it.value.eventCount30d }
+    val mic = app.access.entries.filter { ScoreEngine.opToPermission(it.key).contains("RECORD_AUDIO") }.sumOf { it.value.eventCount30d }
     val bg = app.access.values.sumOf { it.backgroundCount30d }
     val chips = buildList {
         if (location > 0) add(stringResource(R.string.chip_location, location))
@@ -350,55 +394,64 @@ private fun ChipRow(scored: Scored) {
     }
 }
 
+/* ---------------- apps ---------------- */
+
 @Composable
-private fun BreakdownBars(b: ScoreBreakdown) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BreakdownBar(stringResource(R.string.bar_exposure), b.exposure)
-        BreakdownBar(stringResource(R.string.bar_value), b.valueGap)
-        BreakdownBar(stringResource(R.string.bar_background), b.backgroundShare)
+private fun AppsTab(results: List<Scored>, onOpen: (Scored) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableIntStateOf(0) }
+
+    val filtered = results.filter { scored ->
+        val matchesQuery = scored.app.appLabel.contains(query, ignoreCase = true) ||
+            scored.app.packageName.contains(query, ignoreCase = true)
+        val matchesFilter = when (filter) {
+            1 -> scored.breakdown.verdict <= Verdict.OVERCHARGING
+            2 -> scored.breakdown.verdict == Verdict.FAIR || scored.breakdown.verdict == Verdict.GOOD_DEAL
+            3 -> scored.app.sessions30d == 0
+            else -> true
+        }
+        matchesQuery && matchesFilter
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Text(stringResource(R.string.tab_apps), style = AppType.headline, modifier = Modifier.padding(top = 16.dp, bottom = 12.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(stringResource(R.string.apps_search_hint), style = AppType.body) },
+            singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                stringResource(R.string.filter_all),
+                stringResource(R.string.filter_overcharging),
+                stringResource(R.string.filter_healthy),
+                stringResource(R.string.filter_unused)
+            ).forEachIndexed { i, label ->
+                FilterChip(
+                    selected = filter == i,
+                    onClick = { filter = i },
+                    label = { Text(label, style = AppType.label) }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(filtered) { scored -> AppRow(scored, onClick = { onOpen(scored) }) }
+        }
     }
 }
 
 @Composable
-private fun BreakdownBar(label: String, fraction: Double) {
-    Column {
-        Row(Modifier.fillMaxWidth()) {
-            Text(label, style = AppType.label, color = AppPalette.InkSoft)
-        }
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(AppPalette.Track)
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction.toFloat().coerceIn(0.02f, 1f))
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(AppPalette.Over)
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppRow(scored: Scored) {
-    val context = LocalContext.current
+private fun AppRow(scored: Scored, onClick: () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.small,
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 1.dp,
-        onClick = {
-            context.startActivity(
-                Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${scored.app.packageName}")
-                )
-            )
-        }
+        onClick = onClick
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -406,74 +459,177 @@ private fun AppRow(scored: Scored) {
         ) {
             ScoreRing(scored.breakdown.score, size = 36.dp, stroke = 3.dp)
             Spacer(Modifier.width(12.dp))
-            Text(scored.app.appLabel, style = AppType.body, modifier = Modifier.weight(1f), maxLines = 1)
-            Text(verdictLabel(scored.breakdown.verdict), style = AppType.label, color = AppPalette.InkSoft)
+            Column(Modifier.weight(1f)) {
+                Text(scored.app.appLabel, style = AppType.body, maxLines = 1)
+                Muted(verdictLabel(scored.breakdown.verdict))
+            }
+            if (scored.app.access.values.any { it.backgroundCount30d > 0 }) {
+                Text("🌙", style = AppType.body)
+            }
         }
     }
 }
 
-/* ---------------- shared components ---------------- */
+/* ---------------- insights ---------------- */
 
 @Composable
-private fun verdictColor(v: Verdict): Color = when (v) {
-    Verdict.WORST_OFFENDER -> AppPalette.Worst
-    Verdict.OVERCHARGING -> AppPalette.Over
-    Verdict.FAIR -> AppPalette.Fair
-    Verdict.GOOD_DEAL -> AppPalette.Good
-}
-
-@Composable
-private fun verdictLabel(v: Verdict): String = stringResource(
-    when (v) {
-        Verdict.WORST_OFFENDER -> R.string.verdict_worst
-        Verdict.OVERCHARGING -> R.string.verdict_over
-        Verdict.FAIR -> R.string.verdict_fair
-        Verdict.GOOD_DEAL -> R.string.verdict_good
+private fun InsightsTab(results: List<Scored>, opsAvailable: Boolean) {
+    val hours = IntArray(24)
+    var totalEvents = 0
+    var bgApps = 0
+    results.forEach { scored ->
+        for (h in 0 until 24) hours[h] += scored.app.hourHistogram[h]
+        totalEvents += scored.app.access.values.sumOf { it.eventCount30d }
+        if (scored.app.access.values.any { it.backgroundCount30d > 0 }) bgApps += 1
     }
-)
+    val topStorage = results.filter { it.app.appSizeBytes > 0 }.sortedByDescending { it.app.appSizeBytes }.take(3)
+    val context = LocalContext.current
 
-@Composable
-private fun ScoreRing(score: Int, size: Dp, stroke: Dp = 5.dp, scanning: Boolean = false) {
-    val progress by animateFloatAsState(
-        targetValue = if (scanning) 1f else score / 100f,
-        animationSpec = tween(900, easing = FastOutSlowInEasing),
-        label = "ringProgress"
-    )
-    val color = if (scanning) AppPalette.Navy else verdictColor(
-        when {
-            score >= 75 -> Verdict.GOOD_DEAL
-            score >= 50 -> Verdict.FAIR
-            score >= 25 -> Verdict.OVERCHARGING
-            else -> Verdict.WORST_OFFENDER
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Text(stringResource(R.string.tab_insights), style = AppType.headline) }
+        item {
+            InsightCard(title = stringResource(R.string.ins_clock_title), subtitle = stringResource(R.string.ins_clock_sub)) {
+                if (totalEvents > 0) Clock24(hours) else Muted(stringResource(R.string.ins_clock_none))
+            }
         }
-    )
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size)) {
-        Canvas(Modifier.fillMaxSize()) {
-            val strokePx = stroke.toPx()
-            drawArc(
-                color = AppPalette.Track,
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                style = Stroke(strokePx, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = color,
-                startAngle = -90f,
-                sweepAngle = 360f * progress,
-                useCenter = false,
-                style = Stroke(strokePx, cap = StrokeCap.Round)
-            )
+        item {
+            InsightCard(title = stringResource(R.string.ins_numbers_title), subtitle = stringResource(R.string.ins_numbers_sub)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    StatCellL("$totalEvents", stringResource(R.string.ins_total_events))
+                    StatCellL("$bgApps", stringResource(R.string.ins_bg_apps))
+                }
+            }
         }
-        if (!scanning) {
-            Text(
-                "$score",
-                style = AppType.title.copy(fontSize = (size.value / 3.1f).sp),
-                fontWeight = FontWeight.Bold
-            )
+        item {
+            InsightCard(title = stringResource(R.string.ins_storage_title), subtitle = stringResource(R.string.ins_storage_sub)) {
+                if (topStorage.isEmpty()) Muted(stringResource(R.string.ins_storage_none)) else
+                    Column {
+                        topStorage.forEach { scored ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(scored.app.appLabel, style = AppType.body, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(Formatter.formatFileSize(context, scored.app.appSizeBytes), style = AppType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+            }
+        }
+        if (!opsAvailable) {
+            item {
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceVariant) {
+                    Muted(stringResource(R.string.home_ops_fallback), modifier = Modifier.padding(14.dp))
+                }
+            }
         }
     }
 }
+
+@Composable
+private fun InsightCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, style = AppType.title)
+            Muted(subtitle, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun StatCellL(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = AppType.headline)
+        Muted(label, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/* ---------------- settings ---------------- */
+
+@Composable
+private fun SettingsTab(onScanNow: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var confirmErase by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Text(stringResource(R.string.tab_settings), style = AppType.headline) }
+        item {
+            InsightCard(title = stringResource(R.string.set_principles_title), subtitle = stringResource(R.string.set_principles_sub)) {
+                Column {
+                    stringResource(R.string.set_principle_1).let { PrincipleRow(it) }
+                    stringResource(R.string.set_principle_2).let { PrincipleRow(it) }
+                    stringResource(R.string.set_principle_3).let { PrincipleRow(it) }
+                }
+            }
+        }
+        item {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onScanNow, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.set_scan_now))
+                    }
+                    Text(
+                        stringResource(R.string.set_digest),
+                        style = AppType.body,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.set_data_title), style = AppType.title)
+                    Muted(stringResource(R.string.set_data_sub))
+                    OutlinedButton(
+                        onClick = { confirmErase = true },
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(stringResource(R.string.set_erase)) }
+                }
+            }
+        }
+        item { Muted(stringResource(R.string.set_footer)) }
+    }
+
+    if (confirmErase) {
+        AlertDialog(
+            onDismissRequest = { confirmErase = false },
+            title = { Text(stringResource(R.string.set_erase_confirm_title)) },
+            text = { Text(stringResource(R.string.set_erase_confirm_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val db = AppTrustDatabase.get(context)
+                        db.dao().clearEvents()
+                        db.dao().clearSnapshots()
+                    }
+                    confirmErase = false
+                }) { Text(stringResource(R.string.set_erase_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmErase = false }) { Text(stringResource(R.string.set_erase_no)) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PrincipleRow(text: String) {
+    Row(Modifier.padding(bottom = 8.dp)) {
+        Text("✓", style = AppType.body, fontWeight = FontWeight.Bold, color = AppPalette.Good, modifier = Modifier.width(24.dp))
+        Text(text, style = AppType.small, modifier = Modifier.weight(1f))
+    }
+}
+
+/* ---------------- shared bits ---------------- */
 
 @Composable
 private fun oneLiner(scored: Scored): String {
@@ -496,31 +652,5 @@ private fun oneLiner(scored: Scored): String {
             stringResource(R.string.liner_background, background)
         else ->
             stringResource(R.string.liner_generic, app.sessions30d)
-    }
-}
-
-@Composable
-private fun OnboardingScaffold(centered: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp)
-            .let { if (centered) it else it.verticalScroll(rememberScrollState()) },
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        verticalArrangement = if (centered) Arrangement.Center else Arrangement.Top,
-        content = content
-    )
-}
-
-@Composable
-private fun BigButton(text: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(56.dp),
-        shape = MaterialTheme.shapes.medium,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-    ) {
-        Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }

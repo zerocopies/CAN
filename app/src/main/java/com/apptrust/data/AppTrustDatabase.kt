@@ -50,11 +50,20 @@ interface AppTrustDao {
 
     @Query("SELECT * FROM app_snapshots ORDER BY score ASC")
     suspend fun snapshotsByScore(): List<AppSnapshot>
+
+    @Query("SELECT * FROM app_snapshots WHERE appSignature = :sig ORDER BY scannedAt ASC")
+    suspend fun snapshotsFor(sig: String): List<AppSnapshot>
+
+    @Query("DELETE FROM access_events")
+    suspend fun clearEvents()
+
+    @Query("DELETE FROM app_snapshots")
+    suspend fun clearSnapshots()
 }
 
 @Database(
     entities = [AccessEventRecord::class, AppSnapshot::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppTrustDatabase : RoomDatabase() {
@@ -69,7 +78,7 @@ abstract class AppTrustDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppTrustDatabase::class.java,
                     "apptrust.db"
-                ).build().also { instance = it }
+                ).fallbackToDestructiveMigration().build().also { instance = it }
             }
     }
 }
