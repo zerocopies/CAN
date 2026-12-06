@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apptrust.R
 import com.apptrust.score.Verdict
+import kotlin.math.roundToInt
 
 @Composable
 fun Muted(text: String, modifier: Modifier = Modifier) = Text(
@@ -107,8 +109,19 @@ fun Clock24(hours: IntArray, modifier: Modifier = Modifier) {
     val normal = MaterialTheme.colorScheme.primary
     val night = AppPalette.Worst
     val track = MaterialTheme.colorScheme.surfaceVariant
+    val nightBand = night.copy(alpha = 0.07f)
     Canvas(modifier.fillMaxWidth().height(96.dp)) {
         val barW = size.width / 24f
+        drawRect(
+            color = nightBand,
+            topLeft = Offset(0f, 0f),
+            size = androidx.compose.ui.geometry.Size(6 * barW, size.height)
+        )
+        drawRect(
+            color = nightBand,
+            topLeft = Offset(23 * barW, 0f),
+            size = androidx.compose.ui.geometry.Size(barW, size.height)
+        )
         drawRect(color = track, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = androidx.compose.ui.geometry.Size(size.width, 1.dp.toPx()))
         for (h in 0 until 24) {
             val v = hours[h].toFloat() / max
@@ -176,8 +189,12 @@ fun BigButton(text: String, onClick: () -> Unit) {
 
 @Composable
 fun breakdownBar(label: String, fraction: Double) {
+    val pct = (fraction * 100).roundToInt().coerceIn(2, 100)
     Column {
-        Text(label, style = AppType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = AppType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("$pct%", style = AppType.label, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier

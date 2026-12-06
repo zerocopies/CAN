@@ -19,7 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.apptrust.R
 import com.apptrust.data.AppTrustDatabase
@@ -128,12 +133,8 @@ private fun DetailHeader(app: AppBehavior, breakdown: ScoreBreakdown, onBack: ()
     Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    onClick = onBack
-                ) {
-                    Text("←", style = AppType.title, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = stringResource(R.string.dt_back))
                 }
                 Spacer(Modifier.weight(1f))
                 VerdictPill(breakdown.verdict, verdictLabel(breakdown.verdict))
@@ -159,18 +160,18 @@ private fun StatStrip(app: AppBehavior) {
         ?: stringResource(R.string.dt_never)
 
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            StatCell("${app.sessions30d}", stringResource(R.string.dt_sessions_label))
-            StatCell(size, stringResource(R.string.dt_size_label))
-            StatCell(last, stringResource(R.string.dt_last_label))
+        Row(Modifier.fillMaxWidth().padding(16.dp)) {
+            StatCell("${app.sessions30d}", stringResource(R.string.dt_sessions_label), Modifier.weight(1f))
+            StatCell(size, stringResource(R.string.dt_size_label), Modifier.weight(1f))
+            StatCell(last, stringResource(R.string.dt_last_label), Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun StatCell(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = AppType.title)
+private fun StatCell(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
+        Text(value, style = AppType.title, maxLines = 1)
         Muted(label, modifier = Modifier.padding(top = 2.dp))
     }
 }
@@ -189,7 +190,7 @@ private fun EvidenceRow(pa: com.apptrust.score.PermissionAccess) {
                 if (last != null) Muted(stringResource(R.string.dt_last_seen, last))
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("×${pa.eventCount30d}", style = AppType.title, color = verdictColorForScore(10))
+                Text("×${pa.eventCount30d}", style = AppType.title, fontWeight = FontWeight.SemiBold, color = verdictColorForScore(10))
                 if (pa.backgroundCount30d > 0) {
                     Muted(stringResource(R.string.dt_bg_count, pa.backgroundCount30d))
                 }

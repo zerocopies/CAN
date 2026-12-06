@@ -9,6 +9,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -291,6 +293,8 @@ private fun ScanningOverlay() {
                 style = AppType.body,
                 textAlign = TextAlign.Center
             )
+            Spacer(Modifier.height(8.dp))
+            Muted(stringResource(R.string.hook_sub), modifier = Modifier.padding(horizontal = 32.dp))
         }
     }
 }
@@ -385,8 +389,11 @@ private fun ChipRow(scored: Scored) {
         if (bg > 0) add(stringResource(R.string.chip_background, bg))
     }
     if (chips.isEmpty()) return
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        chips.take(3).forEach { chip ->
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        chips.forEach { chip ->
             Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                 Text(chip, style = AppType.label, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
@@ -419,12 +426,16 @@ private fun AppsTab(results: List<Scored>, onOpen: (Scored) -> Unit) {
             value = query,
             onValueChange = { query = it },
             placeholder = { Text(stringResource(R.string.apps_search_hint), style = AppType.body) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             singleLine = true,
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             listOf(
                 stringResource(R.string.filter_all),
                 stringResource(R.string.filter_overcharging),

@@ -93,6 +93,7 @@
     <string name="dt_history">Score history</string>
     <string name="dt_history_empty">History builds with each daily scan — check back tomorrow.</string>
     <string name="dt_actions">Actions</string>
+    <string name="dt_back">Back</string>
     <string name="dt_fix">Fix permissions</string>
     <string name="dt_uninstall">Uninstall</string>
     <string name="dt_sessions_label">opens / 30d</string>
